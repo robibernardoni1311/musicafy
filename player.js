@@ -5,6 +5,8 @@
 //    iOS smette di far partire il brano successivo a schermo bloccato.
 // 2. Cambio brano come a fine canzone: il lettore deve essere fermo, poi si legge il file
 //    dall'archivio e si fa partire. Con ⏭/⏮ mentre suona: prima pausa, poi cambio.
+//    Dallo stato "brano terminato" (evento ended) invece iOS in background NON riparte: perciò
+//    poco prima della fine l'app passa da sola al brano successivo come se si premesse ⏭.
 // 3. I comandi della schermata di blocco si registrano di nuovo a ogni play, con ±10 s disattivati:
 //    così iOS mostra ⏮ ⏭.
 
@@ -106,6 +108,9 @@ export class Player extends EventTarget {
     this.emit();
     if (!t) return;
     log('load', t.title, play ? 'play' : 'stop', document.visibilityState);
+    this._switching = false;
+    clearTimeout(this._endTimer); this._endTimer = null;
+    this._lastOne = false;
     // regola 2: se sta ancora suonando (⏭/⏮), prima lo fermo
     if (!this.audio.paused) this.audio.pause();
     let blob = null;
@@ -178,6 +183,8 @@ export class Player extends EventTarget {
 
   seek(t) {
     if (!isFinite(t)) return;
+    this._switching = false;
+    clearTimeout(this._endTimer); this._endTimer = null;
     try { this.audio.currentTime = Math.max(0, t); } catch {}
     this._pos();
     this.emit('time');
@@ -284,7 +291,7 @@ export class Player extends EventTarget {
 
   /* ---------- eventi audio ---------- */
   _ended() {
-    if (this._silent) return;
+    if (this._silent || (this._switching && !this._lastOne)) return;
     if (this.sleepEnd) {
       this.sleepEnd = false;
       if (this.index < this.queue.length - 1) { this.index++; this._load(false); }
@@ -296,9 +303,44 @@ export class Player extends EventTarget {
     this.next();
   }
 
+  /** Poco prima della fine: passa al successivo mentre il brano suona ancora (vedi regola 2). */
+  _nearEnd() {
+    if (this._switching) return;
+    this._switching = true;
+    log('fine brano anticipata', this.current?.title);
+    if (this.sleepEnd) {
+      this.sleepEnd = false;
+      this.pause();
+      if (this.index < this.queue.length - 1) { this.index++; this._load(false); }
+      toast('Timer: riproduzione terminata');
+      this.emit();
+      return;
+    }
+    if (this.repeat === 'one') { this._switching = false; this.seek(0); return; }
+    if (this.index < this.queue.length - 1 || this.repeat === 'all') { this.next(); return; }
+    // ultimo brano senza "ripeti": lo lascio finire normalmente (ci pensa _ended)
+    this._lastOne = true;
+  }
+
   _time() {
     if (this._silent) return;
     const a = this.audio, t = this.current;
+    const d = a.duration;
+    if (!this._switching && !a.paused && isFinite(d) && d > 3) {
+      const now = performance.now();
+      if (this._lastTU) this._tuGap = Math.min(2, (now - this._lastTU) / 1000);
+      this._lastTU = now;
+      const remain = d - a.currentTime;
+      // margine: almeno 0,35 s, di più se iOS manda gli aggiornamenti più di rado (in background)
+      const lead = Math.max(0.35, Math.min(1.5, (this._tuGap || 0.25) * 1.6));
+      if (remain <= lead) this._nearEnd();
+      else if (remain < 5 && !this._endTimer) {
+        this._endTimer = setTimeout(() => {
+          this._endTimer = null;
+          if (!this._switching && this.playing && this.audio.duration - this.audio.currentTime <= 1.5) this._nearEnd();
+        }, Math.max(0, (remain - 0.5) * 1000));
+      }
+    }
     if (t && !this.counted && (a.currentTime >= 30 || (a.duration > 0 && a.currentTime >= a.duration * 0.5))) {
       this.counted = true;
       recordPlay(t);
