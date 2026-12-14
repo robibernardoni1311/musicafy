@@ -40,10 +40,12 @@ export class Player extends EventTarget {
     this.sleepEnd = false;
     this._sleepTimer = null;
     this._lastSave = 0;
+    this.cache = new Map(); // id -> Blob (brano attuale, successivo, precedente)
+    this.addEventListener('queue', () => this._prefetch());
 
     a.addEventListener('ended', () => this._ended());
     a.addEventListener('timeupdate', () => this._time());
-    a.addEventListener('play', () => { this._pos(); this.emit(); });
+    a.addEventListener('play', () => { this._setupSession(); this._pos(); this.emit(); });
     a.addEventListener('pause', () => { this._pos(); this.emit(); this.save(true); });
     a.addEventListener('loadedmetadata', () => this._meta());
     a.addEventListener('seeked', () => this._pos());
@@ -92,9 +94,14 @@ export class Player extends EventTarget {
     const t = this.current;
     this.emit();
     if (!t) return;
-    let blob = null;
-    try { blob = await db.get('files', t.id); } catch (e) { console.warn(e); }
-    if (tok !== this.token) return;
+    // Se il file è già pronto in memoria lo uso subito, senza attese: su iPhone, con lo
+    // schermo bloccato, il brano deve partire nello stesso istante del comando.
+    let blob = this.cache.get(t.id) || null;
+    if (!blob) {
+      try { blob = await db.get('files', t.id); } catch (e) { console.warn(e); }
+      if (tok !== this.token) return;
+      if (blob) this.cache.set(t.id, blob);
+    }
     if (!blob) {
       toast(`File mancante: ${t.title}`);
       if (play && this.index < this.queue.length - 1) { this.index++; return this._load(true); }
@@ -114,6 +121,19 @@ export class Player extends EventTarget {
       catch (e) { if (e.name !== 'AbortError') console.warn('play:', e); this.emit(); }
     }
     this.save(true);
+    this._prefetch();
+  }
+
+  /** Tiene pronti in memoria il brano successivo e il precedente. */
+  async _prefetch() {
+    const want = [this.queue[this.index], this.queue[this.index + 1], this.queue[this.index - 1]];
+    if (this.repeat === 'all' && this.index === this.queue.length - 1) want.push(this.queue[0]);
+    const keep = new Set(want.filter(Boolean));
+    for (const id of [...this.cache.keys()]) if (!keep.has(id)) this.cache.delete(id);
+    for (const id of keep) {
+      if (this.cache.has(id)) continue;
+      try { const b = await db.get('files', id); if (b && keep.has(id)) this.cache.set(id, b); } catch {}
+    }
   }
 
   play() {
@@ -312,6 +332,9 @@ export class Player extends EventTarget {
     h('nexttrack', () => this.next());
     h('seekto', d => this.seek(d.seekTime));
     h('stop', () => this.pause());
+    // Niente pulsanti ±10 secondi: così la schermata di blocco mostra brano precedente/successivo
+    h('seekbackward', null);
+    h('seekforward', null);
   }
 
   async _session() {

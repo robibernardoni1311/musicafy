@@ -10,7 +10,7 @@ import { Player } from './player.js';
 import { importFiles, importCSVFiles, exportBackup, restoreBackup, saveOrShare } from './importer.js';
 import { ic, $, $$, esc, fmtTime, fmtTotal, norm, hue, plural, toast, modal, sheet, askText, confirmBox, chunked, makeSortable } from './ui.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const main = $('#main');
 const player = new Player();
 
