@@ -90,6 +90,7 @@ export function addCover(id, blob) {
 export const coverURL = id => (id && lib.covers.get(id)) || '';
 
 const dataURLs = new Map();
+export const coverDataURLSync = id => (id && dataURLs.get(id)) || '';
 export function coverDataURL(id) {
   if (!id || !lib.coverBlobs.has(id)) return Promise.resolve('');
   if (dataURLs.has(id)) return Promise.resolve(dataURLs.get(id));
