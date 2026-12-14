@@ -6,13 +6,18 @@
   --tx2: #b3b3b3;
   --acc: #3ddc84;
   --danger: #ff6b6b;
-  --tabh: calc(58px + env(safe-area-inset-bottom));
+  /* --gap: fascia in fondo che iOS lascia vuota (bug); la riempiamo di nero come la barra
+     e togliamo dalla barra lo spazio per la linea Home, che è già dentro la fascia */
+  --gap: 0px;
+  --sab: max(0px, calc(env(safe-area-inset-bottom) - var(--gap)));
+  --tabh: calc(58px + var(--sab));
   --top: env(safe-area-inset-top);
-  --fix: 0px; /* correzione bug iOS: spazio vuoto in basso (impostato da app.js) */
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx); overflow: hidden; }
+html, body { margin: 0; height: 100%; color: var(--tx); overflow: hidden; }
+html { background: #000; }
+body { background: var(--bg); }
 body {
   font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -37,7 +42,7 @@ body::before {
 
 /* ---------- contenitore principale ---------- */
 #main {
-  position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain; padding-bottom: calc(var(--tabh) + 24px);
 }
 body.has-mini #main { padding-bottom: calc(var(--tabh) + 90px); }
@@ -239,7 +244,7 @@ select {
 
 /* ---------- mini player ---------- */
 #mini {
-  position: fixed; left: 8px; right: 8px; bottom: calc(var(--tabh) + 4px - var(--fix)); height: 58px; border-radius: 8px;
+  position: fixed; left: 8px; right: 8px; bottom: calc(var(--tabh) + 4px); height: 58px; border-radius: 8px;
   display: none; align-items: center; gap: 10px; padding: 0 4px 0 8px; z-index: 20; overflow: hidden;
   background: linear-gradient(rgba(0, 0, 0, .38), rgba(0, 0, 0, .38)), var(--c, #333);
   box-shadow: 0 4px 18px rgba(0, 0, 0, .5); transition: background .4s;
@@ -257,7 +262,7 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- barra delle schede ---------- */
 #tabs {
-  position: fixed; left: 0; right: 0; bottom: calc(0px - var(--fix)); height: var(--tabh); padding-bottom: env(safe-area-inset-bottom);
+  position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabh); padding-bottom: var(--sab);
   display: flex; z-index: 30; background: linear-gradient(to top, rgba(0, 0, 0, .98) 55%, rgba(0, 0, 0, .8));
 }
 #tabs button {
@@ -269,8 +274,8 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- player a schermo intero ---------- */
 #player {
-  position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); z-index: 50; display: flex; flex-direction: column;
-  padding: calc(var(--top) + 6px) 24px calc(env(safe-area-inset-bottom) + 18px);
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column;
+  padding: calc(var(--top) + 6px) 24px calc(var(--sab) + 18px);
   background: linear-gradient(180deg, var(--c, #404040) 0%, #181818 80%, #121212 100%);
   transform: translateY(100%); visibility: hidden;
   transition: transform .32s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .32s, background .5s;
@@ -323,13 +328,13 @@ body.has-mini #mini { display: flex; }
 .pl-bottom .ic { width: 22px; height: 22px; }
 
 /* ---------- finestre ---------- */
-.modal { position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); z-index: 100; }
+.modal { position: fixed; inset: 0; z-index: 100; }
 .modal-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); opacity: 0; transition: opacity .25s; }
 .modal.show .modal-bg { opacity: 1; }
 .modal-box { position: absolute; left: 0; right: 0; bottom: 0; transform: translateY(100%); transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
 .modal.show .modal-box { transform: none; }
 .sheet .modal-box {
-  background: #262626; border-radius: 16px 16px 0 0; padding-bottom: calc(env(safe-area-inset-bottom) + 8px);
+  background: #262626; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--sab) + 8px);
   max-height: 86vh; overflow-y: auto;
 }
 .sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: #5a5a5a; margin: 8px auto 4px; }
@@ -374,7 +379,7 @@ body.has-mini #mini { display: flex; }
 .picker-top { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; gap: 8px; }
 .picker-top b { font-size: 16px; }
 .picker-top > span { width: 70px; }
-.picker-list, .queue-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: calc(env(safe-area-inset-bottom) + 20px); }
+.picker-list, .queue-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: calc(var(--sab) + 20px); }
 .row.pick { padding-right: 16px; }
 .chk { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px #777; display: grid; place-items: center; flex: none; }
 .chk .ic { width: 15px; height: 15px; opacity: 0; color: #000; stroke-width: 3; }
@@ -385,7 +390,7 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- avvisi ---------- */
 #toast {
-  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabh) + 72px - var(--fix)); z-index: 300; display: flex; align-items: center; gap: 12px;
+  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabh) + 72px); z-index: 300; display: flex; align-items: center; gap: 12px;
   background: #f2f2f2; color: #111; border-radius: 8px; padding: 12px 14px; font-size: 14px; font-weight: 500;
   opacity: 0; transform: translateY(10px); transition: opacity .2s, transform .2s; pointer-events: none;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .4); max-width: 480px; margin: 0 auto;

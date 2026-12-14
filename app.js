@@ -10,11 +10,11 @@ import { Player } from './player.js';
 import { importFiles, importCSVFiles, exportBackup, restoreBackup, saveOrShare } from './importer.js';
 import { ic, $, $$, esc, fmtTime, fmtTotal, norm, hue, plural, toast, modal, sheet, askText, confirmBox, chunked, makeSortable } from './ui.js';
 
-const APP_VERSION = '1.0.3';
+const APP_VERSION = '1.0.4';
 
 // Bug di iOS: nelle app aggiunte alla Home con la barra di stato trasparente, gli elementi
 // "in basso" si fermano più in alto del fondo dello schermo, lasciando una fascia vuota.
-// Misuro quanto manca e sposto in giù barra delle schede, mini player e finestre.
+// Misuro la fascia: la pagina la colora di nero (come la barra) e la barra si accorcia di conseguenza.
 function fixBottomGap() {
   let gap = 0;
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -29,9 +29,9 @@ function fixBottomGap() {
     document.body.appendChild(probe);
     const top = probe.offsetHeight;
     probe.remove();
-    if (!(top > 0 && Math.abs(gap - top) <= 6)) gap = 0;
+    if (!(top > 0 && gap >= 20 && gap <= 80)) gap = 0;
   }
-  document.documentElement.style.setProperty('--fix', gap + 'px');
+  document.documentElement.style.setProperty('--gap', gap + 'px');
 }
 fixBottomGap();
 addEventListener('resize', fixBottomGap);
