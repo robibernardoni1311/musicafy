@@ -51,6 +51,13 @@ export class Player extends EventTarget {
     a.addEventListener('loadedmetadata', () => this._meta());
     a.addEventListener('error', () => this._error());
     this._setupSession();
+    // Rete di sicurezza: se un brano è partito mentre l'app era in background, quando l'app torna
+    // in primo piano lo riaggancio dallo stesso punto (se era rimasto muto, l'audio torna).
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !this._bgStart) return;
+      this._bgStart = false;
+      if (this.playing) this._load(true, this.audio.currentTime || 0);
+    });
   }
 
   get current() { return this.index >= 0 ? lib.tracks.get(this.queue[this.index]) || null : null; }
@@ -107,6 +114,16 @@ export class Player extends EventTarget {
       if (play && this.index < this.queue.length - 1) { this.index++; return this._load(true); }
       return;
     }
+    // iPhone con schermo bloccato / app in background: se cambio brano nello stesso istante in cui
+    // il precedente finisce (o mentre suona ancora), iOS fa partire il nuovo brano SENZA audio.
+    // Quindi: metto in pausa, lascio a iOS un attimo per chiudere il brano vecchio, poi riparto.
+    const hidden = document.visibilityState === 'hidden';
+    if (play && hidden && this.url && !this._silent) {
+      if (!this.audio.paused) this.audio.pause();
+      await new Promise(r => setTimeout(r, 300));
+      if (tok !== this.token) return;
+    }
+    this._bgStart = play && hidden;
     const old = this.url;
     this.url = URL.createObjectURL(blob);
     this._silent = false;

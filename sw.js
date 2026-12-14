@@ -1,6 +1,6 @@
 // sw.js — fa funzionare l'app anche senza connessione.
 // Quando aggiorni l'app, cambia VERSION (es. v1.0.1) così il telefono scarica i file nuovi.
-const VERSION = 'musica-v1.0.5';
+const VERSION = 'musica-v1.0.6';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './ui.js', './db.js', './lib.js', './tags.js',
   './player.js', './importer.js', './silent.js', './silent.mp3', './manifest.webmanifest',

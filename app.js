@@ -10,7 +10,7 @@ import { Player } from './player.js';
 import { importFiles, importCSVFiles, exportBackup, restoreBackup, saveOrShare } from './importer.js';
 import { ic, $, $$, esc, fmtTime, fmtTotal, norm, hue, plural, toast, modal, sheet, askText, confirmBox, chunked, makeSortable } from './ui.js';
 
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.6';
 
 // Bug di iOS: nelle app aggiunte alla Home con la barra di stato trasparente, gli elementi
 // "in basso" si fermano più in alto del fondo dello schermo, lasciando una fascia vuota.
