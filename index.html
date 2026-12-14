@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Musica">
+  <meta name="theme-color" content="#121212">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <title>Musica</title>
+</head>
+<body>
+  <main id="main" class="scroller"></main>
+
+  <div id="mini" data-act="open-player">
+    <div id="miniArt"></div>
+    <div class="mini-meta"><div id="miniTitle"></div><div id="miniArtist"></div></div>
+    <button class="ib" id="miniPlay" data-act="p-toggle" aria-label="Riproduci/Pausa"></button>
+    <div class="mini-prog"><div id="miniBar"></div></div>
+  </div>
+
+  <nav id="tabs">
+    <button data-act="tab" data-tab="home"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg><span>Home</span></button>
+    <button data-act="tab" data-tab="search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35"/></svg><span>Cerca</span></button>
+    <button data-act="tab" data-tab="library"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M4 3h2.5v18H4zM9.5 3H12v18H9.5zM14.6 3.9l2.3-.9 5.6 16.8-2.3.9z"/></svg><span>La tua libreria</span></button>
+  </nav>
+
+  <section id="player" aria-hidden="true">
+    <div class="pl-top">
+      <button class="ib" data-act="close-player" aria-label="Chiudi"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="pl-ctx"><small>IN RIPRODUZIONE DA</small><b id="plCtx"></b></div>
+      <button class="ib" data-act="p-more" aria-label="Opzioni"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M5 10.3a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4zm7 0a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4zm7 0a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4z"/></svg></button>
+    </div>
+    <div class="pl-art" id="plArt"></div>
+    <div class="pl-info">
+      <div class="pl-names"><div id="plTitle"></div><div id="plArtist" data-act="p-artist"></div></div>
+      <button class="ib" id="plLike" data-act="p-like" aria-label="Mi piace"></button>
+    </div>
+    <div class="pl-seek">
+      <input type="range" id="plSeek" min="0" max="1000" value="0" step="1" aria-label="Posizione">
+      <div class="pl-times"><span id="plCur">0:00</span><span id="plDur">0:00</span></div>
+    </div>
+    <div class="pl-ctrl">
+      <button class="ib" id="plShuffle" data-act="p-shuffle" aria-label="Riproduzione casuale"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+      <button class="ib lg" data-act="p-prev" aria-label="Precedente"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M19 5.2v13.6a.8.8 0 0 1-1.2.7L8 12.7a.8.8 0 0 1 0-1.4l9.8-6.8a.8.8 0 0 1 1.2.7zM4 4h2.5v16H4z"/></svg></button>
+      <button class="play-main" id="plPlay" data-act="p-toggle" aria-label="Riproduci/Pausa"></button>
+      <button class="ib lg" data-act="p-next" aria-label="Successivo"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.2v13.6a.8.8 0 0 0 1.2.7L16 12.7a.8.8 0 0 0 0-1.4L6.2 4.5A.8.8 0 0 0 5 5.2zM17.5 4H20v16h-2.5z"/></svg></button>
+      <button class="ib" id="plRepeat" data-act="p-repeat" aria-label="Ripeti"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+    </div>
+    <div class="pl-bottom">
+      <button class="ib" id="plSleep" data-act="p-sleep" aria-label="Timer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
+      <button class="ib" data-act="p-queue" aria-label="Coda"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13M3 12h13M3 18h9M18 14v7M15 18l3 3 3-3"/></svg></button>
+    </div>
+  </section>
+
+  <input type="file" id="fileIn" class="fin" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.flac">
+  <input type="file" id="csvIn" class="fin" multiple accept=".csv,text/csv">
+  <input type="file" id="jsonIn" class="fin" accept=".json,application/json">
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
