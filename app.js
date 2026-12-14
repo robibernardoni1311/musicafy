@@ -10,7 +10,32 @@ import { Player } from './player.js';
 import { importFiles, importCSVFiles, exportBackup, restoreBackup, saveOrShare } from './importer.js';
 import { ic, $, $$, esc, fmtTime, fmtTotal, norm, hue, plural, toast, modal, sheet, askText, confirmBox, chunked, makeSortable } from './ui.js';
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
+
+// Bug di iOS: nelle app aggiunte alla Home con la barra di stato trasparente, gli elementi
+// "in basso" si fermano più in alto del fondo dello schermo, lasciando una fascia vuota.
+// Misuro quanto manca e sposto in giù barra delle schede, mini player e finestre.
+function fixBottomGap() {
+  let gap = 0;
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+    const portrait = innerHeight >= innerWidth;
+    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    gap = full - innerHeight;
+    // Correggo solo il caso del bug: la pagina sta sotto la barra di stato (margine superiore > 0)
+    // e manca esattamente quell'altezza in fondo. Altrimenti (es. tastiera aperta) non tocco nulla.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;top:0;height:0;padding-top:env(safe-area-inset-top);visibility:hidden';
+    document.body.appendChild(probe);
+    const top = probe.offsetHeight;
+    probe.remove();
+    if (!(top > 0 && Math.abs(gap - top) <= 6)) gap = 0;
+  }
+  document.documentElement.style.setProperty('--fix', gap + 'px');
+}
+fixBottomGap();
+addEventListener('resize', fixBottomGap);
+addEventListener('orientationchange', () => setTimeout(fixBottomGap, 300));
 const main = $('#main');
 const player = new Player();
 

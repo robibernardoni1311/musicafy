@@ -8,6 +8,7 @@
   --danger: #ff6b6b;
   --tabh: calc(58px + env(safe-area-inset-bottom));
   --top: env(safe-area-inset-top);
+  --fix: 0px; /* correzione bug iOS: spazio vuoto in basso (impostato da app.js) */
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -36,7 +37,7 @@ body::before {
 
 /* ---------- contenitore principale ---------- */
 #main {
-  position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain; padding-bottom: calc(var(--tabh) + 24px);
 }
 body.has-mini #main { padding-bottom: calc(var(--tabh) + 90px); }
@@ -238,7 +239,7 @@ select {
 
 /* ---------- mini player ---------- */
 #mini {
-  position: fixed; left: 8px; right: 8px; bottom: calc(var(--tabh) + 4px); height: 58px; border-radius: 8px;
+  position: fixed; left: 8px; right: 8px; bottom: calc(var(--tabh) + 4px - var(--fix)); height: 58px; border-radius: 8px;
   display: none; align-items: center; gap: 10px; padding: 0 4px 0 8px; z-index: 20; overflow: hidden;
   background: linear-gradient(rgba(0, 0, 0, .38), rgba(0, 0, 0, .38)), var(--c, #333);
   box-shadow: 0 4px 18px rgba(0, 0, 0, .5); transition: background .4s;
@@ -256,7 +257,7 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- barra delle schede ---------- */
 #tabs {
-  position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabh); padding-bottom: env(safe-area-inset-bottom);
+  position: fixed; left: 0; right: 0; bottom: calc(0px - var(--fix)); height: var(--tabh); padding-bottom: env(safe-area-inset-bottom);
   display: flex; z-index: 30; background: linear-gradient(to top, rgba(0, 0, 0, .98) 55%, rgba(0, 0, 0, .8));
 }
 #tabs button {
@@ -268,7 +269,7 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- player a schermo intero ---------- */
 #player {
-  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+  position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); z-index: 50; display: flex; flex-direction: column;
   padding: calc(var(--top) + 6px) 24px calc(env(safe-area-inset-bottom) + 18px);
   background: linear-gradient(180deg, var(--c, #404040) 0%, #181818 80%, #121212 100%);
   transform: translateY(100%); visibility: hidden;
@@ -322,7 +323,7 @@ body.has-mini #mini { display: flex; }
 .pl-bottom .ic { width: 22px; height: 22px; }
 
 /* ---------- finestre ---------- */
-.modal { position: fixed; inset: 0; z-index: 100; }
+.modal { position: fixed; top: 0; left: 0; right: 0; bottom: calc(0px - var(--fix)); z-index: 100; }
 .modal-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); opacity: 0; transition: opacity .25s; }
 .modal.show .modal-bg { opacity: 1; }
 .modal-box { position: absolute; left: 0; right: 0; bottom: 0; transform: translateY(100%); transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
@@ -384,7 +385,7 @@ body.has-mini #mini { display: flex; }
 
 /* ---------- avvisi ---------- */
 #toast {
-  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabh) + 72px); z-index: 300; display: flex; align-items: center; gap: 12px;
+  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabh) + 72px - var(--fix)); z-index: 300; display: flex; align-items: center; gap: 12px;
   background: #f2f2f2; color: #111; border-radius: 8px; padding: 12px 14px; font-size: 14px; font-weight: 500;
   opacity: 0; transform: translateY(10px); transition: opacity .2s, transform .2s; pointer-events: none;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .4); max-width: 480px; margin: 0 auto;
