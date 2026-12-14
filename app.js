@@ -7,10 +7,11 @@ import {
   sortedPlaylists,
 } from './lib.js';
 import { Player } from './player.js';
+import { log, getLog, clearLog } from './log.js';
 import { importFiles, importCSVFiles, exportBackup, restoreBackup, saveOrShare } from './importer.js';
 import { ic, $, $$, esc, fmtTime, fmtTotal, norm, hue, plural, toast, modal, sheet, askText, confirmBox, chunked, makeSortable } from './ui.js';
 
-const APP_VERSION = '1.0.7';
+const APP_VERSION = '1.0.8';
 
 // Bug di iOS: nelle app aggiunte alla Home con la barra di stato trasparente, gli elementi
 // "in basso" si fermano più in alto del fondo dello schermo, lasciando una fascia vuota.
@@ -291,6 +292,10 @@ const VIEWS = {
           <button class="set-btn" data-act="backup-export">${ic('upload')}<span>Esporta backup<small>Playlist, preferiti e ascolti (non i file audio)</small></span></button>
           <button class="set-btn" data-act="backup-restore">${ic('import')}<span>Ripristina backup</span></button>
         </div>
+        <h3>Diagnostica</h3>
+        <div class="set-box">
+          <button class="set-btn" data-act="show-log">${ic('info')}<span>Registro di riproduzione<small>Se qualcosa non va in background: copialo e incollalo nella chat</small></span></button>
+        </div>
         <h3>Zona pericolosa</h3>
         <div class="set-box">
           <button class="set-btn danger" data-act="wipe">${ic('trash')}<span>Elimina tutta la libreria</span></button>
@@ -439,6 +444,18 @@ const ACT = {
     location.reload();
   },
   'new-pl': () => newPlaylist(),
+  'show-log'() {
+    const m = modal(`<div class="dlg"><div class="dlg-t">Registro di riproduzione</div>
+      <pre class="logbox">${esc(getLog() || '(vuoto)')}</pre>
+      <div class="dlg-btns"><button class="btn ghost" data-x="clear">Svuota</button><button class="btn ghost" data-x="copy">Copia</button><button class="btn primary" data-x="ok">Chiudi</button></div></div>`, { cls: 'center' });
+    const pre = m.box.querySelector('pre'); pre.scrollTop = pre.scrollHeight;
+    m.box.addEventListener('click', async ev => {
+      const x = ev.target.closest('[data-x]'); if (!x) return;
+      if (x.dataset.x === 'copy') { try { await navigator.clipboard.writeText(`Musica ${APP_VERSION} · ${navigator.userAgent}\n` + getLog()); toast('Registro copiato'); } catch { toast('Copia non riuscita'); } return; }
+      if (x.dataset.x === 'clear') { clearLog(); pre.textContent = '(vuoto)'; return; }
+      m.close();
+    });
+  },
   'pl-menu': el => playlistMenu(el.dataset.id),
   'pl-edit-done': () => { state.editPl = null; render(true); },
   'pl-add': el => addSongsPicker(el.dataset.id),
@@ -865,6 +882,7 @@ $('#jsonIn').addEventListener('change', async e => {
 /* =============================== avvio =============================== */
 
 async function start() {
+  log('avvio', APP_VERSION, (navigator.standalone || matchMedia('(display-mode: standalone)').matches) ? 'app' : 'safari');
   try {
     await loadLibrary();
   } catch (e) {

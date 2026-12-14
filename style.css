@@ -403,3 +403,5 @@ body.has-mini #mini { display: flex; }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, 1fr); }
 }
+
+.logbox { max-height: 55vh; overflow: auto; background: #1a1a1a; border-radius: 8px; padding: 10px; font: 11px/1.45 ui-monospace, Menlo, monospace; color: #cfcfcf; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; margin: 6px 0 0; }

@@ -1,14 +1,16 @@
 // player.js — coda, riproduzione casuale, ripetizione, controlli dalla schermata di blocco
 //
-// Come funziona il cambio brano (importante per iPhone):
-// con lo schermo bloccato iOS NON carica nuovi file audio: il brano risulta "in riproduzione"
-// ma resta fermo finché non si riapre l'app. Per questo ci sono DUE lettori audio, come i due
-// piatti di un DJ: mentre uno suona, sull'altro è già caricato il brano successivo. A fine brano
-// (o con ⏭) si preme play sul lettore già pronto e si scambiano i ruoli: nessun caricamento
-// avviene mai a schermo spento. Suona sempre un solo lettore alla volta.
+// Regole ricavate dai test su iPhone (non cambiarle senza riprovare in background):
+// 1. UN SOLO elemento audio in tutta la pagina. Con un secondo elemento (anche muto o fermo)
+//    iOS smette di far partire il brano successivo a schermo bloccato.
+// 2. Cambio brano come a fine canzone: il lettore deve essere fermo, poi si legge il file
+//    dall'archivio e si fa partire. Con ⏭/⏮ mentre suona: prima pausa, poi cambio.
+// 3. I comandi della schermata di blocco si registrano di nuovo a ogni play, con ±10 s disattivati:
+//    così iOS mostra ⏮ ⏭.
 
 import * as db from './db.js';
 import { lib, recordPlay, coverDataURL, coverDataURLSync, saveTrack } from './lib.js';
+import { log } from './log.js';
 import { toast } from './ui.js';
 import { SILENT } from './silent.js';
 
@@ -21,89 +23,59 @@ function shuffled(arr) {
   return a;
 }
 
-function makeAudio() {
-  const a = document.createElement('audio');
-  a.preload = 'auto';
-  a.setAttribute('playsinline', '');
-  a.setAttribute('webkit-playsinline', '');
-  document.body.appendChild(a);
-  return a;
-}
-
 export class Player extends EventTarget {
   constructor() {
     super();
-    this.els = [makeAudio(), makeAudio()];
-    this.active = 0;          // indice del lettore che suona
+    const a = (this.audio = document.createElement('audio'));
+    a.preload = 'auto';
+    a.setAttribute('playsinline', '');
+    a.setAttribute('webkit-playsinline', '');
+    document.body.appendChild(a);
 
-    this.queue = [];          // ordine di riproduzione attuale
-    this.orig = [];           // ordine originale (per quando si spegne la riproduzione casuale)
+    this.queue = [];      // ordine di riproduzione attuale
+    this.orig = [];       // ordine originale (per quando si spegne la riproduzione casuale)
     this.index = -1;
     this.shuffle = false;
-    this.repeat = 'off';      // off | all | one
-    this.label = '';          // "In riproduzione da ..."
+    this.repeat = 'off';  // off | all | one
+    this.label = '';      // "In riproduzione da ..."
     this.ctxKey = '';
-    this.url = null;          // URL del file nel lettore attivo
-    this.preId = null;        // brano caricato nel lettore di riserva
-    this.preUrl = null;
+    this.url = null;
     this.token = 0;
     this.counted = false;
     this.unlocked = false;
-    this.spareUnlocked = false;
     this._silent = false;
     this._startAt = 0;
     this.sleepAt = 0;
     this.sleepEnd = false;
     this._sleepTimer = null;
     this._lastSave = 0;
-    this.cache = new Map();   // id -> Blob (brano attuale, successivo, precedente)
-    this.addEventListener('queue', () => this._prefetch());
 
-    for (const el of this.els) {
-      const mine = fn => e => { if (e.target === this.audio) fn(e); };
-      el.addEventListener('ended', mine(() => this._ended()));
-      el.addEventListener('timeupdate', mine(() => this._time()));
-      el.addEventListener('play', mine(() => this.emit()));
-      el.addEventListener('pause', mine(() => { this.emit(); this.save(true); }));
-      el.addEventListener('loadedmetadata', mine(() => this._meta()));
-      el.addEventListener('error', mine(() => this._error()));
-      // se il brano di riserva non si carica, lo scarto (verrà caricato normalmente)
-      el.addEventListener('error', e => { if (e.target === this.spare && this.preUrl && e.target.getAttribute('src') === this.preUrl) this._clearSpare(); });
-    }
+    a.addEventListener('ended', () => { log('ended', this.current?.title); this._ended(); });
+    a.addEventListener('playing', () => log('playing', this.current?.title, Math.round(a.currentTime)));
+    a.addEventListener('waiting', () => log('waiting'));
+    a.addEventListener('stalled', () => log('stalled'));
+    document.addEventListener('visibilitychange', () => log('visibility', document.visibilityState));
+    a.addEventListener('timeupdate', () => this._time());
+    a.addEventListener('play', () => { this._setupSession(); this._pos(); this.emit(); });
+    a.addEventListener('pause', () => { this._pos(); this.emit(); this.save(true); });
+    a.addEventListener('loadedmetadata', () => this._meta());
+    a.addEventListener('seeked', () => this._pos());
+    a.addEventListener('error', () => this._error());
     this._setupSession();
   }
 
-  get audio() { return this.els[this.active]; }
-  get spare() { return this.els[1 - this.active]; }
   get current() { return this.index >= 0 ? lib.tracks.get(this.queue[this.index]) || null : null; }
-  get playing() { const a = this.audio; return !a.paused && !a.ended && !this._silent; }
+  get playing() { return !this.audio.paused && !this.audio.ended && !this._silent; }
   emit(type = 'change') { this.dispatchEvent(new Event(type)); }
 
-  /** iPhone: ogni lettore deve partire la prima volta da un tocco dell'utente. Va chiamata nel tocco. */
+  /** iPhone: la prima riproduzione deve partire dal tocco dell'utente. Va chiamata subito nel tocco. */
   unlock() {
-    this._unlockSpare();
     if (this.unlocked) return;
     this.unlocked = true;
     this._silent = true;
     this.audio.src = SILENT;
     const p = this.audio.play();
     if (p) p.catch(() => {});
-  }
-  _unlockSpare() {
-    if (this.spareUnlocked) return;
-    this.spareUnlocked = true;
-    this._spareBusy = true; // finché non ha finito, il lettore di riserva non si tocca
-    const s = this.spare;
-    this._clearSpare();
-    s.src = SILENT;
-    const p = s.play();
-    const done = ok => {
-      this._spareBusy = false;
-      if (!ok) this.spareUnlocked = false;
-      s.pause(); s.removeAttribute('src'); try { s.load(); } catch {}
-      this._preload();
-    };
-    if (p) p.then(() => done(true), () => done(false)); else done(true);
   }
 
   async playList(ids, start = 0, opts = {}) {
@@ -128,20 +100,17 @@ export class Player extends EventTarget {
     await this._load(true);
   }
 
-  /** Carica il brano attuale nel lettore attivo (usato con l'app aperta: tocchi, ⏮, salti nella coda). */
   async _load(play = true, startAt = 0) {
     const tok = ++this.token;
     const t = this.current;
     this.emit();
     if (!t) return;
-    // se il brano è già pronto sul lettore di riserva, uso quello
-    if (this.preId === t.id && this.spareUnlocked && this.preUrl) { this._swap(play, startAt); return; }
-    let blob = this.cache.get(t.id) || null;
-    if (!blob) {
-      try { blob = await db.get('files', t.id); } catch (e) { console.warn(e); }
-      if (tok !== this.token) return;
-      if (blob) this.cache.set(t.id, blob);
-    }
+    log('load', t.title, play ? 'play' : 'stop', document.visibilityState);
+    // regola 2: se sta ancora suonando (⏭/⏮), prima lo fermo
+    if (!this.audio.paused) this.audio.pause();
+    let blob = null;
+    try { blob = await db.get('files', t.id); } catch (e) { console.warn(e); }
+    if (tok !== this.token) return;
     if (!blob) {
       toast(`File mancante: ${t.title}`);
       if (play && this.index < this.queue.length - 1) { this.index++; return this._load(true); }
@@ -157,126 +126,47 @@ export class Player extends EventTarget {
     this._session();
     this.emit();
     if (play) {
-      try { await this.audio.play(); }
-      catch (e) { if (e.name !== 'AbortError') console.warn('play:', e); this.emit(); }
+      try { await this.audio.play(); log('play ok', t.title); }
+      catch (e) { log('play ERR', e.name, e.message); if (e.name !== 'AbortError') console.warn('play:', e); this.emit(); }
     }
     this.save(true);
-    this._prefetch();
-  }
-
-  /** Scambia i lettori: parte quello di riserva, già carico. Nessun caricamento: funziona a schermo spento. */
-  _swap(play = true, startAt = 0) {
-    this.token++;
-    const oldEl = this.audio, oldUrl = this.url;
-    this.active = 1 - this.active;
-    const el = this.audio;
-    this.url = this.preUrl;
-    this.preUrl = null; this.preId = null;
-    this._silent = false;
-    this.counted = false;
-    this._startAt = 0;
-    try { el.currentTime = startAt || 0; } catch {}
-    if (play) {
-      const p = el.play();   // prima parte il nuovo...
-      if (p) p.catch(e => { if (e.name !== 'AbortError') { console.warn('play:', e); this.emit(); } });
-    }
-    oldEl.pause();           // ...poi si ferma il vecchio (così l'audio di iOS resta sempre attivo)
-    oldEl.removeAttribute('src');
-    try { oldEl.load(); } catch {}
-    if (oldUrl) URL.revokeObjectURL(oldUrl);
-    this._session();
-    this.emit();
-    this.save(true);
-    this._prefetch();
-  }
-
-  /** Il brano che verrà dopo quello attuale (null se non ce n'è). */
-  _nextId() {
-    if (this.repeat === 'one' || this.index < 0) return null;
-    if (this.index < this.queue.length - 1) return this.queue[this.index + 1];
-    return this.repeat === 'all' ? this.queue[0] : null;
-  }
-
-  _clearSpare() {
-    if (this._spareBusy) return;
-    const s = this.spare;
-    this.preId = null;
-    if (this.preUrl) { URL.revokeObjectURL(this.preUrl); this.preUrl = null; }
-    if (s.getAttribute('src')) { s.pause(); s.removeAttribute('src'); try { s.load(); } catch {} }
-  }
-
-  /** Carica in anticipo il brano successivo sul lettore di riserva. */
-  _preload() {
-    if (!this.spareUnlocked || this._spareBusy) return;
-    const id = this._nextId();
-    if (!id) { this._clearSpare(); return; }
-    if (this.preId === id) return;
-    const blob = this.cache.get(id);
-    if (!blob) return; // ci riprova _prefetch appena il file è letto
-    this._clearSpare();
-    this.preId = id;
-    this.preUrl = URL.createObjectURL(blob);
-    const s = this.spare;
-    s.preload = 'auto';
-    s.src = this.preUrl;
-    try { s.load(); } catch {}
-  }
-
-  /** Tiene pronti in memoria i brani vicini e carica il successivo sul lettore di riserva. */
-  async _prefetch() {
-    const nid = this._nextId();
-    const want = [this.queue[this.index], nid, this.queue[this.index - 1]];
-    const keep = new Set(want.filter(Boolean));
-    for (const id of [...this.cache.keys()]) if (!keep.has(id)) this.cache.delete(id);
-    if (nid && !this.cache.has(nid)) {
-      try { const b = await db.get('files', nid); if (b) this.cache.set(nid, b); } catch {}
-    }
-    this._preload();
-    for (const id of keep) {
-      if (this.cache.has(id)) continue;
-      try { const b = await db.get('files', id); if (b && keep.has(id)) this.cache.set(id, b); } catch {}
-    }
-    for (const id of keep) { const t = lib.tracks.get(id); if (t?.coverId) coverDataURL(t.coverId); }
+    const nt = lib.tracks.get(this.queue[this.index + 1]);
+    if (nt?.coverId) coverDataURL(nt.coverId);
   }
 
   play() {
     if (!this.current) return;
-    this._unlockSpare();
     const a = this.audio;
     const pos = this._silent ? 0 : a.currentTime || 0;
     // iOS può aver scaricato il file durante una pausa lunga: in quel caso lo ricarico
-    const lost = a.error || (a.networkState === a.NETWORK_NO_SOURCE);
+    const lost = a.error || a.networkState === a.NETWORK_NO_SOURCE;
+    log('play()', document.visibilityState, lost ? 'source lost' : '');
     if (!this.url || this._silent || lost) { this.unlock(); this._load(true, pos); return; }
     this.unlocked = true;
     const p = a.play();
-    if (p) p.catch(e => { console.warn('play:', e); if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') this._load(true, pos); });
+    if (p) p.then(() => log('resume ok'), e => {
+      log('resume ERR', e.name, e.message);
+      if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') this._load(true, pos);
+    });
   }
-
   pause() { this.audio.pause(); }
   toggle() { if (this.playing) this.pause(); else this.play(); }
 
-  /** Passa al brano successivo: se è già pronto sul lettore di riserva, scambio immediato. */
-  _goTo(i, play) {
-    this.index = i;
-    if (this.preId === this.queue[i] && this.spareUnlocked && this.preUrl) this._swap(play);
-    else this._load(play);
-  }
-
   next() {
     if (!this.queue.length) return;
-    if (this.index < this.queue.length - 1) { this._goTo(this.index + 1, true); return; }
-    // fine della coda: si torna all'inizio (e si continua solo con "ripeti tutto")
-    if (this.shuffle && this.repeat === 'all') {
-      const cur = this.queue[this.index];
-      const rest = shuffled(this.orig);
-      if (rest.length > 1 && rest[0] === cur) rest.push(rest.shift());
-      // il brano già pronto sul lettore di riserva resta il primo del nuovo giro
-      const k = this.preId ? rest.indexOf(this.preId) : -1;
-      if (k > 0) rest.unshift(...rest.splice(k, 1));
-      this.queue = rest;
-      this.emit('queue');
+    if (this.index < this.queue.length - 1) { this.index++; this._load(true); }
+    else {
+      // fine della coda: si torna all'inizio (e si continua solo con "ripeti tutto")
+      if (this.shuffle && this.repeat === 'all') {
+        const cur = this.queue[this.index];
+        const rest = shuffled(this.orig);
+        if (rest.length > 1 && rest[0] === cur) rest.push(rest.shift());
+        this.queue = rest;
+        this.emit('queue');
+      }
+      this.index = 0;
+      this._load(this.repeat === 'all');
     }
-    this._goTo(0, this.repeat === 'all');
   }
 
   prev() {
@@ -289,6 +179,7 @@ export class Player extends EventTarget {
   seek(t) {
     if (!isFinite(t)) return;
     try { this.audio.currentTime = Math.max(0, t); } catch {}
+    this._pos();
     this.emit('time');
   }
 
@@ -396,7 +287,7 @@ export class Player extends EventTarget {
     if (this._silent) return;
     if (this.sleepEnd) {
       this.sleepEnd = false;
-      if (this.index < this.queue.length - 1) this._goTo(this.index + 1, false);
+      if (this.index < this.queue.length - 1) { this.index++; this._load(false); }
       toast('Timer: riproduzione terminata');
       this.emit();
       return;
@@ -425,53 +316,54 @@ export class Player extends EventTarget {
       t.duration = a.duration;
       saveTrack(t);
     }
+    this._pos();
     this.emit('time');
   }
 
   _error() {
-    if (this._silent || !this.audio.getAttribute('src')) return;
+    if (this._silent || !this.audio.src) return;
+    log('error', this.audio.error && this.audio.error.code);
     const t = this.current;
     toast(`Impossibile riprodurre: ${t ? t.title : 'brano'}`);
     this.emit();
   }
 
-  /* ---------- schermata di blocco / cuffie ----------
-     Regole per avere controlli stabili su iPhone:
-     - suona sempre un solo lettore alla volta: iOS mostra nella schermata di blocco l'audio che
-       sta suonando, quindi due audio insieme confondono play/pausa e il tempo;
-     - stato (play/pausa) e tempo li legge iOS direttamente dall'audio: non li impostiamo a mano
-       (setPositionState con velocità 1 faceva avanzare il tempo anche in pausa);
-     - i comandi si registrano una volta sola e il titolo si aggiorna una volta per brano. */
+  /* ---------- schermata di blocco / cuffie ---------- */
   _setupSession() {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const h = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
-    h('play', () => this.play());
-    h('pause', () => this.pause());
-    h('stop', () => this.pause());
-    h('previoustrack', () => this.prev());
-    h('nexttrack', () => this.next());
+    h('play', () => { log('LOCK play'); this.play(); });
+    h('pause', () => { log('LOCK pause'); this.pause(); });
+    h('previoustrack', () => { log('LOCK prev'); this.prev(); });
+    h('nexttrack', () => { log('LOCK next'); this.next(); });
     h('seekto', d => { if (d && isFinite(d.seekTime)) this.seek(d.seekTime); });
-    // niente ±10 secondi: così compaiono i tasti brano precedente/successivo
+    h('stop', () => this.pause());
+    // regola 3: niente ±10 secondi, così iOS mostra brano precedente/successivo
     h('seekbackward', null);
     h('seekforward', null);
   }
 
-  _session() {
+  async _session() {
     if (!('mediaSession' in navigator)) return;
     const t = this.current; if (!t) return;
-    const art = coverDataURLSync(t.coverId);
-    const set = url => {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: t.title, artist: t.artist || '', album: t.album || '',
-          artwork: url ? [{ src: url, sizes: '320x320', type: 'image/jpeg' }] : [],
-        });
-      } catch {}
-    };
-    set(art);
-    // copertina non ancora pronta: la aggiungo appena c'è (succede solo al primo ascolto)
-    if (!art && t.coverId) coverDataURL(t.coverId).then(u => { if (u && this.current === t) set(u); });
+    const base = { title: t.title, artist: t.artist || '', album: t.album || '' };
+    const ready = coverDataURLSync(t.coverId);
+    try { navigator.mediaSession.metadata = new MediaMetadata({ ...base, artwork: ready ? [{ src: ready, sizes: '320x320', type: 'image/jpeg' }] : [] }); } catch {}
+    if (t.coverId && !ready) {
+      const url = await coverDataURL(t.coverId);
+      if (!url || this.current !== t) return;
+      try { navigator.mediaSession.metadata = new MediaMetadata({ ...base, artwork: [{ src: url, sizes: '320x320', type: 'image/jpeg' }] }); } catch {}
+    }
+  }
+
+  _pos() {
+    if (!('mediaSession' in navigator) || this._silent) return;
+    const a = this.audio;
+    try { navigator.mediaSession.playbackState = a.paused ? 'paused' : 'playing'; } catch {}
+    if (isFinite(a.duration) && a.duration > 0) {
+      try { navigator.mediaSession.setPositionState({ duration: a.duration, playbackRate: a.playbackRate || 1, position: Math.min(a.currentTime, a.duration) }); } catch {}
+    }
   }
 
   /* ---------- memoria dello stato ---------- */
