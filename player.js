@@ -41,12 +41,18 @@ export class Player extends EventTarget {
     this._sleepTimer = null;
     this._lastSave = 0;
     this.cache = new Map(); // id -> Blob (brano attuale, successivo, precedente)
+    // Audio silenzioso in loop durante la pausa: impedisce a iOS di "addormentare" l'app,
+    // così Play e gli skip dalla schermata di blocco continuano a funzionare.
+    this.keep = document.getElementById('keepalive') || document.createElement('audio');
+    this.keep.loop = true;
+    this.keepUnlocked = false;
+    this._keepTimer = null;
     this.addEventListener('queue', () => this._prefetch());
 
     a.addEventListener('ended', () => this._ended());
     a.addEventListener('timeupdate', () => this._time());
-    a.addEventListener('play', () => { this._setupSession(); this._pos(); this.emit(); });
-    a.addEventListener('pause', () => { this._pos(); this.emit(); this.save(true); });
+    a.addEventListener('play', () => { this._keepStop(); this._setupSession(); this._pos(); this.emit(); });
+    a.addEventListener('pause', () => { if (!this._silent) this._keepStart(); this._pos(); this.emit(); this.save(true); });
     a.addEventListener('loadedmetadata', () => this._meta());
     a.addEventListener('seeked', () => this._pos());
     a.addEventListener('error', () => this._error());
@@ -59,6 +65,7 @@ export class Player extends EventTarget {
 
   /** iPhone: la prima riproduzione deve partire dal tocco dell'utente. Va chiamata subito nel tocco. */
   unlock() {
+    this._unlockKeep();
     if (this.unlocked) return;
     this.unlocked = true;
     this._silent = true;
@@ -118,8 +125,17 @@ export class Player extends EventTarget {
     this.emit();
     if (play) {
       try { await this.audio.play(); }
-      catch (e) { if (e.name !== 'AbortError') console.warn('play:', e); this.emit(); }
+      catch (e) {
+        if (e.name !== 'AbortError') console.warn('play:', e);
+        if (e.name !== 'AbortError' && e.name !== 'NotAllowedError' && tok === this.token && !this._retried) {
+          this._retried = true;
+          setTimeout(() => { if (tok === this.token) this._load(true, startAt); }, 300);
+          return;
+        }
+        this.emit();
+      }
     }
+    this._retried = false;
     this.save(true);
     this._prefetch();
   }
@@ -138,10 +154,34 @@ export class Player extends EventTarget {
 
   play() {
     if (!this.current) return;
-    if (!this.url || this._silent) { this.unlock(); this._load(true, this._silent ? 0 : this.audio.currentTime || 0); return; }
+    this._unlockKeep();
+    const a = this.audio;
+    const pos = this._silent ? 0 : a.currentTime || 0;
+    if (!this.url || this._silent || a.error) { this.unlock(); this._load(true, pos); return; }
     this.unlocked = true;
-    const p = this.audio.play();
-    if (p) p.catch(e => console.warn('play:', e));
+    const p = a.play();
+    // Se iOS ha "perso" il file durante la pausa, lo ricarico e riparto dallo stesso punto
+    if (p) p.catch(e => { console.warn('play:', e); if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') this._load(true, pos); });
+  }
+
+  _unlockKeep() {
+    if (this.keepUnlocked) return;
+    this.keepUnlocked = true;
+    const k = this.keep;
+    const p = k.play();
+    if (p) p.then(() => { if (this.playing) k.pause(); }).catch(() => { this.keepUnlocked = false; });
+  }
+  _keepStart() {
+    if (!this.keepUnlocked) return;
+    clearTimeout(this._keepTimer);
+    const p = this.keep.play();
+    if (p) p.catch(() => {});
+    // dopo 20 minuti di pausa lascio dormire l'app (risparmio batteria)
+    this._keepTimer = setTimeout(() => this.keep.pause(), 20 * 60000);
+  }
+  _keepStop() {
+    clearTimeout(this._keepTimer);
+    if (!this.keep.paused) this.keep.pause();
   }
   pause() { this.audio.pause(); }
   toggle() { if (this.playing) this.pause(); else this.play(); }
