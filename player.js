@@ -8,7 +8,9 @@
 //    Dallo stato "brano terminato" (evento ended) invece iOS in background NON riparte: perciò
 //    poco prima della fine l'app passa da sola al brano successivo come se si premesse ⏭.
 // 3. I comandi della schermata di blocco si registrano di nuovo a ogni play, con ±10 s disattivati:
-//    così iOS mostra ⏮ ⏭.
+//    così iOS mostra ⏮ ⏭. Play/pausa li esegue iOS da solo sul lettore (vedi _setupSession).
+// 4. Tempo e stato play/pausa nella schermata di blocco li legge iOS dal lettore: l'app non li
+//    imposta (con la posizione impostata a mano la barra del tempo impazziva a ogni play/pausa).
 
 import * as db from './db.js';
 import { lib, recordPlay, coverDataURL, coverDataURLSync, saveTrack } from './lib.js';
@@ -58,10 +60,9 @@ export class Player extends EventTarget {
     a.addEventListener('stalled', () => log('stalled'));
     document.addEventListener('visibilitychange', () => log('visibility', document.visibilityState));
     a.addEventListener('timeupdate', () => this._time());
-    a.addEventListener('play', () => { this._setupSession(); this._pos(); this.emit(); });
-    a.addEventListener('pause', () => { this._pos(); this.emit(); this.save(true); });
+    a.addEventListener('play', () => { log('play event'); this._setupSession(); this.emit(); });
+    a.addEventListener('pause', () => { log('pause event'); this.emit(); this.save(true); });
     a.addEventListener('loadedmetadata', () => this._meta());
-    a.addEventListener('seeked', () => this._pos());
     a.addEventListener('error', () => this._error());
     this._setupSession();
   }
@@ -186,7 +187,6 @@ export class Player extends EventTarget {
     this._switching = false;
     clearTimeout(this._endTimer); this._endTimer = null;
     try { this.audio.currentTime = Math.max(0, t); } catch {}
-    this._pos();
     this.emit('time');
   }
 
@@ -358,7 +358,6 @@ export class Player extends EventTarget {
       t.duration = a.duration;
       saveTrack(t);
     }
-    this._pos();
     this.emit('time');
   }
 
@@ -375,12 +374,15 @@ export class Player extends EventTarget {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const h = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
-    h('play', () => { log('LOCK play'); this.play(); });
-    h('pause', () => { log('LOCK pause'); this.pause(); });
+    // Play e pausa NON li gestisce l'app: li esegue iOS direttamente sul lettore audio.
+    // Così funzionano anche quando, dopo un po' di pausa, iOS ha messo l'app "in sospensione"
+    // (con un gestore dell'app il comando arriverebbe a un'app addormentata e andrebbe perso).
+    h('play', null);
+    h('pause', null);
     h('previoustrack', () => { log('LOCK prev'); this.prev(); });
     h('nexttrack', () => { log('LOCK next'); this.next(); });
     h('seekto', d => { if (d && isFinite(d.seekTime)) this.seek(d.seekTime); });
-    h('stop', () => this.pause());
+    h('stop', null);
     // regola 3: niente ±10 secondi, così iOS mostra brano precedente/successivo
     h('seekbackward', null);
     h('seekforward', null);
@@ -399,14 +401,6 @@ export class Player extends EventTarget {
     }
   }
 
-  _pos() {
-    if (!('mediaSession' in navigator) || this._silent) return;
-    const a = this.audio;
-    try { navigator.mediaSession.playbackState = a.paused ? 'paused' : 'playing'; } catch {}
-    if (isFinite(a.duration) && a.duration > 0) {
-      try { navigator.mediaSession.setPositionState({ duration: a.duration, playbackRate: a.playbackRate || 1, position: Math.min(a.currentTime, a.duration) }); } catch {}
-    }
-  }
 
   /* ---------- memoria dello stato ---------- */
   save(force = false) {
